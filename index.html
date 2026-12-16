@@ -768,6 +768,18 @@ const SCIMaps = (() => {
     const p = v(f.prepPos) || v(c.prepPos);
     return [n, p].filter(Boolean).join(' – ');
   }
+  /** Quién prepara un formato que por norma diligencia un jefe de sección (SCI 204: JSO, SCI 221: JSP).
+      Orden: lo escrito en el formato › el jefe de sección de la organización › quien diligencia el incidente.
+      La app usa esta misma regla para la sugerencia en pantalla, el Excel y la versión imprimible. */
+  const CARGO = { jso: 'Jefe de la Sección de Operaciones', jsp: 'Jefe de la Sección de Planificación' };
+  function prepParts(c, f, key) {
+    f = f || {};
+    if (v(f.prepNombre)) return { n: v(f.prepNombre), p: v(f.prepPos), src: 'f' };
+    const n = v((c.org || {})[key]);
+    if (n) return { n, p: v(f.prepPos) || CARGO[key] || '', src: 'org' };
+    return { n: v(c.prepNombre), p: v(f.prepPos) || v(c.prepPos), src: 'c' };
+  }
+  function prepDe(c, f, key) { const x = prepParts(c, f, key); return [x.n, x.p].filter(Boolean).join(' – '); }
 
   // ------------------------------------------------------------------ organigrama
   const STAFF = [
@@ -947,7 +959,7 @@ const SCIMaps = (() => {
       L9: c.poFin ? `${fDate(dateOf(c.poFin))} | ${timeOf(c.poFin)} horas` : undefined,
       D9: f.fechaPrep ? `${fDate(f.fechaPrep)} / ${v(f.horaPrep)} horas` : undefined,
       A11: label('Nombre y Apellido:', f.persona?.n), F11: label('Posición en el SCI:', f.persona?.p), J11: label('Institución a la que pertenece:', f.persona?.i),
-      D37: fDate(f.fechaPrep) || undefined, E37: hrs(fTime(f.horaPrep)), G37: prepBy(c, f) || undefined,
+      D37: fDate(f.fechaPrep) || undefined, E37: hrs(fTime(f.horaPrep)), G37: prepDe(c, f, 'jso') || undefined,
       H37: v(f.aprob) || v(c.org?.jso) || undefined, K37: fDate(f.fechaAprob) || undefined, L37: hrs(fTime(f.horaAprob)),
     };
     if (f.posicion && POS204[f.posicion]) p[POS204[f.posicion]] = 'X';
@@ -1130,7 +1142,7 @@ const SCIMaps = (() => {
       if (s.sign && signDef) sh[s.sign] = signDef;
       if (s.obs) Object.assign(sh, spread(obs[key], s.obs, 110));
       if (s.foot) {
-        if (s.sheet === 'FORMULARIO PAG 4') sh[s.foot] = prepBy(c, f) ? '7. Preparado por (Nombre y Posición): ' + prepBy(c, f) : undefined;
+        if (s.sheet === 'FORMULARIO PAG 4') sh[s.foot] = prepDe(c, f, 'jsp') ? '7. Preparado por (Nombre y Posición): ' + prepDe(c, f, 'jsp') : undefined;
         else sh[s.foot] = fecha;
       }
     }
@@ -1139,7 +1151,7 @@ const SCIMaps = (() => {
   }
 
   const MAPS = { '201': m201, '202': m202, '204': m204, '205': m205, '207': m207, '211': m211, '214': m214, '221': m221 };
-  return { MAPS, CHK221, POS204, STAFF, SECTIONS, orgModel, layoutOrg, fDate, fDT, fTime, spread };
+  return { MAPS, CHK221, POS204, STAFF, SECTIONS, orgModel, layoutOrg, fDate, fDT, fTime, spread, prepParts, prepDe };
 })();
 if (typeof module !== 'undefined') module.exports = SCIMaps;
 
@@ -1223,8 +1235,9 @@ const SCIAI = (() => {
   }
 
   const isGas = (p) => p === 'glp' || p === 'gas';
+  /** Distancias GRE. Una fuga de gas usa la guía de gases aunque el producto no se haya cambiado (Indo_Sea 1.2.1). */
   function erg(ctx) {
-    if (isGas(ctx.producto)) return { guia: 'GRE guía 115', inicial: 100, grande: 800, fuego: 1600 };
+    if (isGas(ctx.producto) || ctx.tipo === 'fuga_gas') return { guia: 'GRE guía 115', inicial: 100, grande: 800, fuego: 1600 };
     return { guia: 'GRE guía 128', inicial: 50, grande: 300, fuego: 800 };
   }
   function addMin(hhmm, min) {
@@ -1243,7 +1256,8 @@ const SCIAI = (() => {
   // ---------------------------------------------------------------- evaluación inicial
   function evaluacion(ctx) {
     const e = erg(ctx), F = fam(ctx);
-    const prod = ctx.producto === 'glp' ? 'GLP' : (PRODUCTOS[ctx.producto] || 'hidrocarburo').toLowerCase();
+    const prod = ctx.tipo === 'fuga_gas' && !isGas(ctx.producto) ? 'gas o GLP'
+      : ctx.producto === 'glp' ? 'GLP' : (PRODUCTOS[ctx.producto] || 'hidrocarburo').toLowerCase();
     const lugar = ctx.infra || 'el sitio';
     const vol = ctx.volumen ? ` Volumen estimado: ${ctx.volumen}.` : '';
     const nat = {
@@ -1787,7 +1801,7 @@ const TEMPLATES = {"201": "UEsDBBQAAAAIAAAAIQCcX8CdCwIAAK0MAAATAAAAW0NvbnRlbnRfV
    ===================================================================== */
 (() => {
 'use strict';
-const BRAND = { app: 'SCI Campo', autor: 'Indo_Sea', version: '1.2.0' };
+const BRAND = { app: 'SCI Campo', autor: 'Indo_Sea', version: '1.2.1' };
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1886,7 +1900,7 @@ const SCHEMA = {
     ] },
     { title: 'Preparación y aprobación', fields: [
       { k: 'fechaPrep', l: 'Fecha de preparación', t: 'date' }, { k: 'horaPrep', l: 'Hora', t: 'time' },
-      { k: 'prepNombre', l: 'Preparado por', t: 'text', from: 'org.jso' },
+      { k: 'prepNombre', l: 'Preparado por', t: 'text', prepKey: 'jso', part: 'n' },
       { k: 'aprob', l: 'Aprobado por (JSO)', t: 'text', from: 'org.jso' }, { k: 'fechaAprob', l: 'Fecha de aprobación', t: 'date' }, { k: 'horaAprob', l: 'Hora', t: 'time' },
     ] },
   ],
@@ -1974,7 +1988,7 @@ const SCHEMA = {
       { k: 'concl', l: '4. Tiempo estimado de conclusión', t: 'datetime' },
     ] },
     { title: 'Listas de verificación', hint: 'Ningún recurso abandona la escena sin autorización.', fields: [{ t: 'check221' }] },
-    { title: 'Preparación', fields: [{ k: 'prepNombre', l: 'Preparado por', t: 'text', from: 'org.jsp' }, { k: 'prepPos', l: 'Posición', t: 'text' }] },
+    { title: 'Preparación', fields: [{ k: 'prepNombre', l: 'Preparado por', t: 'text', prepKey: 'jsp', part: 'n' }, { k: 'prepPos', l: 'Posición', t: 'text', prepKey: 'jsp', part: 'p' }] },
   ],
 };
 const PREP = [
@@ -1987,7 +2001,19 @@ const KEY = 'sci-campo-v1';
 let S = { incidents: {}, current: null, settings: { anon: true, model: 'gemini-flash-latest' } };
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 let saveT = null;
-function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar en este dispositivo: ' + e.message); } }, 250); }
+/* Indo_Sea 1.2.1: guarda de inmediato al salir de la app y avisa claramente si el almacenamiento se llena. */
+function saveNow() {
+  clearTimeout(saveT); saveT = null;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
+  catch (e) {
+    const full = e && (e.name === 'QuotaExceededError' || e.code === 22 || /quota/i.test(e.message || ''));
+    toast(full ? 'El almacenamiento del dispositivo está lleno: los últimos cambios NO se guardaron. Descargue un respaldo (.json) y elimine incidentes antiguos.' : 'No se pudo guardar en este dispositivo: ' + e.message, 9000);
+    return false;
+  }
+}
+function save() { clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveT) saveNow(); });
+window.addEventListener('pagehide', () => { if (saveT) saveNow(); });
 const inc = () => S.incidents[S.current];
 let view = { name: 'home' };
 let aiResults = null, aiNote = '';
@@ -2002,7 +2028,7 @@ function dtAdd(date, time, min) {
 }
 function setPeriodTimes(I) {
   const c = I.common;
-  if (I.period === 'inicial') { c.poNo = c.poNo || '1'; c.poIni = dtAdd(c.fechaInc, c.horaInc, 0); c.poFin = dtAdd(c.fechaInc, c.horaInc, 240); }
+  if (I.period === 'inicial') { c.poNo = '1'; c.poIni = dtAdd(c.fechaInc, c.horaInc, 0); c.poFin = dtAdd(c.fechaInc, c.horaInc, 240); }
   else { c.poNo = (!c.poNo || c.poNo === '1') ? '2' : c.poNo; c.poIni = dtAdd(c.fechaInc, c.horaInc, 240); c.poFin = dtAdd(c.fechaInc, c.horaInc, 720); }
 }
 function newIncident(period) {
@@ -2065,7 +2091,8 @@ function fieldHTML(fd, scope, base, val, extraCls = '') {
   const ds = `data-s="${scope}" data-p="${esc(p)}" id="${id}"`;
   let ph = fd.ph || '';
   if (fd.from && !v) { const fv = getP(inc().common, fd.from); if (fv) ph = fv + ' (de la organización)'; }
-  if (fd.fromC && !v) { const fv = inc().common[fd.fromC]; if (fv) ph = fv + ' (de los datos del incidente)'; }
+  if (fd.fromC && !v && !ph) { const fv = inc().common[fd.fromC]; if (fv) ph = fv + ' (de los datos del incidente)'; }
+  if (fd.prepKey && !v && scope === 'f') { const pp = SCIMaps.prepParts(inc().common, forms(view.code)[view.idx || 0], fd.prepKey); const fv = pp[fd.part]; if (fv) ph = fv + (pp.src === 'org' ? ' (de la organización)' : pp.src === 'c' ? ' (de los datos del incidente)' : ''); }
   const cls = `f ${fd.full || fd.t === 'area' ? 'full' : ''} ${extraCls}`;
   const lab = fd.l ? `<label for="${id}">${esc(fd.l)}</label>` : '';
   let input = '';
@@ -2080,6 +2107,7 @@ function fieldHTML(fd, scope, base, val, extraCls = '') {
       input = `<select ${ds}><option value="">Seleccione…</option>${inner}</select>`; break; }
     case 'seg': return `<div class="${cls}"><span class="lbl">${esc(fd.l)}</span><div class="seg" role="radiogroup">${fd.opts.map((o) =>
       `<label><input type="radio" name="${id}" data-s="${scope}" data-p="${esc(p)}" value="${esc(o.v)}" ${o.v === v ? 'checked' : ''}>${esc(o.l)}</label>`).join('')}</div></div>`;
+    case 'password': input = `<div class="row" style="flex-wrap:nowrap"><input type="password" ${ds} value="${esc(v)}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="btn small" data-act="showkey" data-for="${id}" type="button">Mostrar</button></div>`; break;
     default: input = `<input type="text" ${fd.num ? 'inputmode="numeric"' : ''} ${fd.list ? `list="${fd.list}"` : ''} ${ds} value="${esc(v)}" placeholder="${esc(ph)}" autocomplete="off">`;
   }
   const qa = fd.qa ? `<p class="qa" data-qa="${id}">${esc(SCIAI.revisarObjetivo(v).join(' '))}</p>` : '';
@@ -2087,7 +2115,16 @@ function fieldHTML(fd, scope, base, val, extraCls = '') {
 }
 
 // ------------------------------------------------------------------ vistas
+/* Indo_Sea 1.2.1: si una pantalla falla, la app muestra un aviso y un camino de regreso en vez de quedar en blanco. */
 function render() {
+  try { renderView(); }
+  catch (e) {
+    console.error(e);
+    $('#actionbar').innerHTML = '';
+    app.innerHTML = `<div class="stack"><div class="banner" role="alert"><span>No se pudo mostrar esta pantalla (${esc(e.message)}). Los datos siguen guardados en el dispositivo.</span><button class="btn small primary" data-act="home">Ir al inicio</button></div></div>`;
+  }
+}
+function renderView() {
   aiNoteClear();
   if (Dict.st && view.name !== 'form') { try { Dict.st.rec?.abort(); } catch (e) {} Dict.st = null; }
   renderTop();
@@ -2115,7 +2152,7 @@ function vHome() {
     <div class="periods">${card('inicial')}${card('operacional')}</div>
     <div class="row" style="justify-content:space-between;margin-top:8px"><h2>Incidentes guardados en este dispositivo</h2>
       <div class="row"><label class="btn small ghost" for="imp-json">Importar respaldo</label><input type="file" id="imp-json" accept=".json,application/json" hidden></div></div>
-    ${list.length ? `<div class="list">${list.map((I) => `<button class="item" data-act="open" data-id="${I.id}">
+    ${list.length ? `<div class="list">${list.map((I) => `<button class="item" data-act="open" data-id="${esc(I.id)}">
         <span class="code">${I.period === 'inicial' ? '0–4 h' : '5–12 h'}</span>
         <span class="txt"><b>${esc(I.common.nombre || 'Incidente sin nombre')}</b><span>${esc(I.common.codigo || 'Sin código')} · ${esc(SCIMaps.fDate(I.common.fechaInc))} ${esc(I.common.horaInc || '')} · ${esc(TIPOS[I.common.tipo] || '')}</span></span>
         <span class="arrow">›</span></button>`).join('')}</div>`
@@ -2340,9 +2377,67 @@ function dictPanelHTML() {
 function dictPaint() { const d = Dict.st; if (!d) return; const host = $('#dict-' + d.k); if (host) host.innerHTML = dictPanelHTML(); }
 
 // ------------------------------------------------------------------ croquis: foto, imagen o dibujo
+/* Indo_Sea 1.2.1: las imágenes del croquis se guardan en IndexedDB, que no tiene el límite de ~5 MB del
+   almacenamiento local. Si el navegador no lo permite, quedan dentro del incidente como antes. */
+const IMG = { cache: new Map(), ok: false, db: null };
+const DATAURL_RE = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+function idbOpen() {
+  return new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('IndexedDB no disponible'));
+    const r = indexedDB.open('sci-campo-img', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('img');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+function idbDo(mode, fn) {
+  return new Promise((res, rej) => {
+    const tx = IMG.db.transaction('img', mode); const rq = fn(tx.objectStore('img'));
+    tx.oncomplete = () => res(rq ? rq.result : undefined); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+  });
+}
+async function imgInit() {
+  try {
+    IMG.db = await idbOpen();
+    await new Promise((res, rej) => {
+      const tx = IMG.db.transaction('img', 'readonly'); const rq = tx.objectStore('img').openCursor();
+      rq.onsuccess = () => { const cur = rq.result; if (cur) { IMG.cache.set(cur.key, cur.value); cur.continue(); } };
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+    });
+    IMG.ok = true;
+  } catch (e) { IMG.ok = false; }
+}
+const newImgId = () => 'img-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+function croqData(f) { const c = f && f.croquis; if (!c) return ''; return c.data || (c.id && IMG.cache.get(c.id)) || ''; }
+function withImg(f) { const d = croqData(f); return d && !f.croquis.data ? { ...f, croquis: { ...f.croquis, data: d } } : f; }
+async function setCroquis(f, obj) {
+  const old = f.croquis && f.croquis.id;
+  if (IMG.ok) {
+    const id = newImgId();
+    try {
+      await idbDo('readwrite', (s) => s.put(obj.data, id)); IMG.cache.set(id, obj.data);
+      f.croquis = { id, ext: obj.ext, w: obj.w, h: obj.h, drawn: !!obj.drawn };
+      if (old) await delImg(old);
+      return;
+    } catch (e) { /* sin espacio en IndexedDB: se guarda dentro del incidente */ }
+  }
+  f.croquis = obj;
+}
+async function delImg(id) { if (!id) return; IMG.cache.delete(id); if (IMG.ok) { try { await idbDo('readwrite', (s) => s.delete(id)); } catch (e) {} } }
+function eachCroquis(I, fn) { for (const arr of Object.values(I.forms || {})) for (const f of (Array.isArray(arr) ? arr : [])) if (f && f.croquis) fn(f); }
+/** Pasa a IndexedDB los croquis guardados dentro de los incidentes (versiones anteriores). */
+async function migrateCroquis() {
+  if (!IMG.ok) return;
+  let moved = 0;
+  for (const I of Object.values(S.incidents)) {
+    const list = []; eachCroquis(I, (f) => { if (f.croquis.data) list.push(f); });
+    for (const f of list) { await setCroquis(f, f.croquis); if (!f.croquis.data) moved++; }
+  }
+  if (moved) saveNow();
+}
 function croquisHTML(f) {
-  const has = !!(f.croquis && f.croquis.data);
-  return `<div class="croq full">${has ? `<img src="${f.croquis.data}" alt="Croquis del incidente">` : '<p class="hint">Aún no hay imagen del croquis.</p>'}
+  const src = croqData(f);
+  const has = !!src;
+  return `<div class="croq full">${has ? `<img src="${esc(src)}" alt="Croquis del incidente">` : '<p class="hint">Aún no hay imagen del croquis.</p>'}
     <div class="row"><label class="btn small${has ? '' : ' primary'}" for="croquis-file">${has ? 'Cambiar imagen' : 'Tomar foto o cargar imagen'}</label><input type="file" id="croquis-file" accept="image/*" hidden>
       <button class="btn small" data-act="croq-draw" data-bg="0" type="button">Dibujar croquis</button>
       ${has ? '<button class="btn small" data-act="croq-draw" data-bg="1" type="button">Dibujar sobre la imagen</button><button class="btn small ghost" data-act="croq-del" type="button">Quitar imagen</button>' : ''}</div>
@@ -2362,7 +2457,7 @@ async function loadCroquis(file) {
   const url = URL.createObjectURL(file);
   try {
     const im = await loadImg(url);
-    forms(view.code)[view.idx || 0].croquis = imgToJpeg(im, 1600, 0.82);
+    await setCroquis(forms(view.code)[view.idx || 0], imgToJpeg(im, 1600, 0.82));
     save(); view.keepScroll = window.scrollY; render(); toast('Imagen del croquis cargada.');
   } catch (e) { toast(e.message); } finally { URL.revokeObjectURL(url); }
 }
@@ -2370,7 +2465,7 @@ const Pad = { strokes: [], color: '#D32F2F', width: 4, bg: null, cv: null };
 async function padOpen(withBg) {
   const f = forms(view.code)[view.idx || 0];
   Pad.strokes = []; Pad.bg = null;
-  if (withBg && f.croquis?.data) { try { Pad.bg = await loadImg(f.croquis.data); } catch (e) {} }
+  if (withBg && croqData(f)) { try { Pad.bg = await loadImg(croqData(f)); } catch (e) {} }
   const W = 1400, H = Pad.bg ? Math.round(W * Pad.bg.height / Pad.bg.width) : 980;
   const colors = [['#1B2430', 'negro'], ['#D32F2F', 'rojo'], ['#1565C0', 'azul'], ['#2E7D32', 'verde'], ['#EF8A00', 'naranja']];
   const host = $('#croquis-pad');
@@ -2399,10 +2494,10 @@ function padDraw() {
     cx.beginPath(); cx.moveTo(s.p[0][0], s.p[0][1]); for (const [x, y] of s.p.slice(1)) cx.lineTo(x, y); cx.stroke();
   }
 }
-function padSave() {
+async function padSave() {
   if (!Pad.cv) return;
   if (!Pad.strokes.length && !Pad.bg) { toast('Dibuje algo antes de guardar.'); return; }
-  forms(view.code)[view.idx || 0].croquis = { ...imgToJpeg(Pad.cv, 1600, 0.85), drawn: true };
+  await setCroquis(forms(view.code)[view.idx || 0], { ...imgToJpeg(Pad.cv, 1600, 0.85), drawn: true });
   Pad.cv = null; save(); view.keepScroll = window.scrollY; render(); toast('Croquis guardado. Se insertará en la página 3 del SCI 201.');
 }
 
@@ -2588,7 +2683,7 @@ function vSettings() {
     <section class="sheet"><header><h3>IA generativa (opcional y gratuita)</h3></header><div class="body">
       <p class="hint">El asistente experto funciona siempre sin internet. Si además quiere propuestas redactadas por IA generativa cuando tenga señal, cree una clave gratuita de Google Gemini en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (cuenta de Google, sin tarjeta) y péguela aquí. La clave queda solo en este dispositivo.</p>
       <div class="grid">
-        ${fieldHTML({ k: 'key', l: 'Clave de API de Gemini', t: 'text', ph: 'AIza…' }, 's', '', st.key)}
+        ${fieldHTML({ k: 'key', l: 'Clave de API de Gemini', t: 'password', ph: 'AIza…' }, 's', '', st.key)}
         ${fieldHTML({ k: 'model', l: 'Modelo', t: 'text', ph: 'gemini-flash-latest' }, 's', '', st.model)}
       </div>
       <label class="toggle"><input type="checkbox" data-s="s" data-p="anon" ${st.anon !== false ? 'checked' : ''}>No enviar nombre de infraestructura, código ni personas (recomendado: información clasificada)</label>
@@ -2605,7 +2700,7 @@ function vSettings() {
     <section class="sheet"><header><h3>Datos del dispositivo</h3></header><div class="body" id="wipe-zone">
       <p class="hint">${Object.keys(S.incidents).length} incidentes guardados en este dispositivo.</p>
       <div><button class="btn small danger" data-act="wipe-ask">Borrar todos los datos de la app</button></div></div></section>
-    <p class="note">SCI Campo versión 1.2 · © 2026 Indo_Sea · Funciona sin conexión una vez instalada · Ningún dato sale del dispositivo salvo cuando usted usa la IA generativa o el pronóstico del tiempo.</p>
+    <p class="note">SCI Campo versión ${esc(BRAND.version)} · © 2026 Indo_Sea · Funciona sin conexión una vez instalada · Ningún dato sale del dispositivo salvo cuando usted usa la IA generativa o el pronóstico del tiempo.</p>
   </div>`;
 }
 
@@ -2628,6 +2723,10 @@ function onEdit(e) {
     if (p.startsWith('org.')) { const pv = $('#org-prev'); if (pv) pv.innerHTML = orgSVG(I.common); }
     if (p.startsWith('geo.')) { syncGeo(I.common); const gp = $('#geo-prev'); if (gp) gp.textContent = geoPrev(I.common); }
     if (p === 'tipo') { if (I.common.sit) delete I.common.sit.perdida; }
+    if (p === 'tipo' && val === 'fuga_gas' && !['gas', 'glp'].includes(I.common.producto)) {
+      I.common.producto = 'gas'; const ps = $('#fld-c-producto'); if (ps) ps.value = 'gas';
+      toast('Producto cambiado a Gas natural (guía GRE 115). Si es GLP, cámbielo en "Producto".', 6000);
+    }
     if (p === 'sit.ignicion' && !val && I.common.sit) { /* un tipo de incendio sigue contando como incendio */ }
     if (['sit.victimas', 'sit.bocatoma', 'sit.perdida', 'sit.ignicion', 'tipo'].includes(p) && view.name === 'form') { view.keepScroll = window.scrollY; save(); render(); return; }
     save(); renderTop(); return;
@@ -2682,7 +2781,14 @@ document.addEventListener('click', async (e) => {
     case 'eval': { const f = curF(); const ev = SCIAI.evaluacion(ctx()); let n = 0; for (const k of ['naturaleza', 'amenazas', 'aislamiento']) if (!f[k]) { f[k] = ev[k]; n++; } save(); rerender(); toast(n ? `Se completaron ${n} campos. Revíselos y ajústelos.` : 'Los campos ya tienen texto; bórrelos si quiere una nueva sugerencia.'); break; }
     case 'seg': { const f = curF(); f.seguridad = SCIAI.mensajeSeguridad(ctx()); save(); rerender(); toast('Mensaje de seguridad sugerido. Ajústelo a las amenazas reales.'); break; }
     case 'seg201': { const s = forms('201')[0].seguridad; if (!s) { toast('El SCI 201 no tiene mensaje de seguridad.'); break; } curF().seguridad = s; save(); rerender(); break; }
-    case 'from201': { const src = (forms('201')[0].oet || []).filter((r) => r.o); if (!src.length) { toast('El SCI 201 no tiene objetivos todavía.'); break; } fillOET(curF(), src.map((r) => ({ o: r.o, e: r.e, t: r.t })), 9); save(); rerender(); toast(`${src.length} objetivos traídos del SCI 201.`); break; }
+    case 'from201': {
+      const src = (forms('201')[0].oet || []).filter((r) => r.o); if (!src.length) { toast('El SCI 201 no tiene objetivos todavía.'); break; }
+      const norm = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const have = new Set((curF().oet || []).map((r) => norm(r.o)).filter(Boolean));
+      const nuevos = src.filter((r) => !have.has(norm(r.o)));
+      if (!nuevos.length) { toast('Los objetivos del SCI 201 ya están en este formato.'); break; }
+      fillOET(curF(), nuevos.map((r) => ({ o: r.o, e: r.e, t: r.t })), 9); save(); rerender();
+      toast(`${nuevos.length} objetivos traídos del SCI 201.` + (nuevos.length < src.length ? ` ${src.length - nuevos.length} ya estaban.` : '')); break; }
     case 'meteo': await meteo(); break;
     case 'ai-local': { const code = b.dataset.code; const items = SCIAI.propose(ctx(code)); aiResults = { code, items, note: 'Propuesta del asistente experto (sin internet). Basada en prioridades SCI y la Guía de Respuesta en Caso de Emergencia.' }; $('#ai-res').innerHTML = aiListHTML(aiResults, code); break; }
     case 'ai-gen': await aiGen(b); break;
@@ -2696,11 +2802,13 @@ document.addEventListener('click', async (e) => {
     case 'export-html': await doExport(view.code, view.idx || 0, 'html'); break;
     case 'done': I.status[view.code] = I.status[view.code] === 'listo' ? 'prog' : 'listo'; save(); $('#actionbar').innerHTML = formActions(); toast(I.status[view.code] === 'listo' ? 'SCI ' + view.code + ' marcado como listo.' : 'Marcado como en progreso.'); break;
     case 'zip': await zipAll(b); break;
-    case 'backup': await saveFile(`respaldo_${fileBase()}.json`, new Blob([JSON.stringify({ app: 'sci-campo', v: 1, incident: I }, null, 1)], { type: 'application/json' })); break;
+    case 'backup': {
+      const copy = JSON.parse(JSON.stringify(I)); eachCroquis(copy, (f) => { const d = croqData(f); if (d) f.croquis = { ...f.croquis, data: d }; delete f.croquis.id; });
+      await saveFile(`respaldo_${fileBase()}.json`, new Blob([JSON.stringify({ app: 'sci-campo', v: 1, version: BRAND.version, incident: copy }, null, 1)], { type: 'application/json' })); break; }
     case 'del-ask': $('#del-zone').innerHTML = `<div class="confirm"><span>¿Eliminar "${esc(I.common.nombre || 'incidente')}" de este dispositivo? No se puede deshacer.</span><button class="btn small danger" data-act="del">Eliminar</button><button class="btn small ghost" data-act="cancel">Cancelar</button></div>`; break;
-    case 'del': delete S.incidents[S.current]; S.current = null; save(); go('home'); toast('Incidente eliminado.'); break;
+    case 'del': eachCroquis(I, (f) => delImg(f.croquis.id)); delete S.incidents[S.current]; S.current = null; save(); go('home'); toast('Incidente eliminado.'); break;
     case 'wipe-ask': $('#wipe-zone').innerHTML += `<div class="confirm"><span>¿Borrar todos los incidentes y ajustes?</span><button class="btn small danger" data-act="wipe">Borrar todo</button><button class="btn small ghost" data-act="cancel">Cancelar</button></div>`; break;
-    case 'wipe': S = { incidents: {}, current: null, settings: { anon: true, model: 'gemini-flash-latest' } }; try { localStorage.removeItem(KEY); Object.keys(FORMS).forEach((c) => localStorage.removeItem('sci-tpl-' + c)); } catch (e) {} go('home'); toast('Datos borrados.'); break;
+    case 'wipe': S = { incidents: {}, current: null, settings: { anon: true, model: 'gemini-flash-latest' } }; IMG.cache.clear(); if (IMG.ok) idbDo('readwrite', (s) => s.clear()).catch(() => {}); try { localStorage.removeItem(KEY); Object.keys(FORMS).forEach((c) => localStorage.removeItem('sci-tpl-' + c)); } catch (e) {} go('home'); toast('Datos borrados.'); break;
     case 'gps': gps(); break;
     case 'suggest-name': { const c = I.common; const t = (TIPOS[c.tipo] || 'Incidente').split(/[\/(]/)[0].trim(); c.nombre = `${t} – ${c.infra || 'ubicación'}`; save(); const el = $('#fld-c-nombre'); if (el) el.value = c.nombre; renderTop(); break; }
     case 'ai-test': await aiTest(); break;
@@ -2713,18 +2821,19 @@ document.addEventListener('click', async (e) => {
     case 'dict-add': dictAdd(); break;
     case 'dict-cancel': try { Dict.st?.rec?.abort(); } catch (e2) {} Dict.st = null; rerender(); break;
     case 'croq-draw': padOpen(b.dataset.bg === '1'); break;
-    case 'croq-del': delete curF().croquis; save(); rerender(); toast('Imagen del croquis quitada.'); break;
+    case 'croq-del': { const f = curF(); await delImg(f.croquis?.id); delete f.croquis; } save(); rerender(); toast('Imagen del croquis quitada.'); break;
     case 'pad-undo': Pad.strokes.pop(); padDraw(); break;
     case 'pad-clear': Pad.strokes = []; padDraw(); break;
     case 'pad-color': Pad.color = b.dataset.c; document.querySelectorAll('[data-act=pad-color]').forEach((x) => x.setAttribute('aria-pressed', x === b)); break;
     case 'pad-width': Pad.width = +b.dataset.w; document.querySelectorAll('[data-act=pad-width]').forEach((x) => x.setAttribute('aria-pressed', x === b)); break;
-    case 'pad-save': padSave(); break;
+    case 'pad-save': await padSave(); break;
     case 'pad-cancel': Pad.open = false; $('#croquis-pad').innerHTML = ''; break;
     case 'unitadd': { const o = I.common.org = I.common.org || {}; o.units = o.units || []; o.units.push({ sec: b.dataset.sec || 'jso', estado: 'escena' }); save(); rerender(); setTimeout(() => $(`#fld-c-org-units-${o.units.length - 1}-cargo`)?.focus(), 30); break; }
     case 'unitdel': { I.common.org.units.splice(+b.dataset.i, 1); save(); rerender(); break; }
     case 'goorg': go('setup'); setTimeout(() => $('#org-editor')?.scrollIntoView({ block: 'start' }), 30); break;
     case 'voice-reset': S.settings.voiceCloudOk = false; save(); rerender(); toast('La app volverá a pedir permiso antes de usar el servicio en línea.'); break;
     case 'tpl-reset': try { localStorage.removeItem('sci-tpl-' + b.dataset.code); } catch (e) {} rerender(); toast('Se usará la plantilla original.'); break;
+    case 'showkey': { const inp = document.getElementById(b.dataset.for); if (inp) { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.textContent = show ? 'Ocultar' : 'Mostrar'; } break; }
     case 'install': if (window.__bip) { window.__bip.prompt(); window.__bip = null; b.hidden = true; } break;
   }
 });
@@ -2832,6 +2941,7 @@ function b64ToBuf(b64) { const bin = atob(b64); const u = new Uint8Array(bin.len
 function getTpl(code) { try { const x = localStorage.getItem('sci-tpl-' + code); if (x) return x; } catch (e) {} return TEMPLATES[code]; }
 function fileBase() { const c = inc().common; return ((c.codigo || c.nombre || 'incidente').replace(/[^\w\-]+/g, '_').slice(0, 40) || 'incidente') + '_' + today().replace(/-/g, '') + '-' + nowHM().replace(':', ''); }
 async function buildXlsx(code, f) {
+  f = withImg(f);
   const t = getTpl(code); if (!t) throw new Error('No se encontró la plantilla del SCI ' + code);
   const wb = await XLSXEngine.Workbook.load(b64ToBuf(t));
   await wb.fill(SCIMaps.MAPS[code](inc().common, f));
@@ -2873,6 +2983,7 @@ async function saveFile(name, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 5000); toast('Descargado: ' + name);
 }
 function printHTML(code, f) {
+  f = withImg(f);
   const I = inc(), c = I.common, F = FORMS[code];
   const val = (x) => esc(x ?? '').replace(/\n/g, '<br>');
   const fmt = (fd, x) => fd.t === 'date' ? SCIMaps.fDate(x) : fd.t === 'datetime' ? SCIMaps.fDT(x) : fd.t === 'select' || fd.t === 'seg' ? ((fd.opts.find((o) => o.v === x) || {}).l || x) : x;
@@ -2882,7 +2993,7 @@ function printHTML(code, f) {
       if (fd.t === 'rows') { const arr = (getP(f, fd.k) || []).filter((r) => Object.values(r).some((x) => x)); if (!arr.length) return '';
         return `<table><thead><tr><th>#</th>${fd.cols.map((cd) => `<th>${esc(cd.l)}</th>`).join('')}</tr></thead><tbody>${arr.map((r, i) => `<tr><td>${i + 1}</td>${fd.cols.map((cd) => `<td>${val(fmt(cd, r[cd.k]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`; }
       if (fd.t === 'check221') return SCIMaps.CHK221.map((s2) => { const key = s2.signSec || s2.sec; return `<h3>${esc(s2.title)}</h3><ul>${s2.items.map(([id, , t, sub]) => `<li style="${sub ? 'margin-left:20px' : ''}">${f.checks?.[id] ? '☑' : '☐'} ${esc(t)}</li>`).join('')}</ul>${s2.done ? `<p>${f.completo?.[key] ? '☑' : '☐'} Completado · Firma: ${val(f.firma?.[key])}</p><p>Observaciones: ${val(f.obs?.[key])}</p>` : ''}`; }).join('');
-      let x = getP(f, fd.k); if (!x && fd.fromC) x = c[fd.fromC]; if (!x && typeof fd.from === 'string') x = getP(c, fd.from);
+      let x = getP(f, fd.k); if (!x && fd.prepKey) x = SCIMaps.prepParts(c, f, fd.prepKey)[fd.part]; if (!x && typeof fd.from === 'string') x = getP(c, fd.from); if (!x && fd.fromC) x = c[fd.fromC];
       return `<tr><th>${esc(fd.l)}</th><td>${val(fmt(fd, x))}</td></tr>`;
     }).join('');
     return `<section><h2>${esc(s.title)}</h2>${/<tr><th>/.test(inner) ? '<table class="kv">' + inner.replace(/(<table>[\s\S]*?<\/table>)/g, '</table>$1<table class="kv">') + '</table>' : inner}</section>`;
@@ -2891,13 +3002,48 @@ function printHTML(code, f) {
 <style>body{font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#111;margin:24px;max-width:900px}header{display:grid;grid-template-columns:1fr auto;border:1.5px solid #3E4B5E;margin-bottom:12px}header div{padding:8px 10px}header .r{border-left:1.5px solid #3E4B5E;text-align:center;font-weight:bold}h1{font-size:14px;margin:0}h2{background:#3E4B5E;color:#fff;font-size:12px;padding:5px 8px;margin:14px 0 0;text-transform:uppercase}h3{font-size:12px;margin:10px 0 4px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #9aa;padding:4px 6px;text-align:left;vertical-align:top}table.kv th{width:32%;background:#f1f3f5}thead th{background:#f1f3f5}ul{margin:4px 0;padding-left:16px;list-style:none}@media print{body{margin:10mm}h2{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
 <header><div><h1>FORMATO DE SISTEMA COMANDO DE INCIDENTES<br>FORMULARIO SCI ${code} – ${esc(F.name.toUpperCase())}</h1><div>${esc(F.hses)}</div></div><div class="r">INFORMACIÓN<br>CLASIFICADA</div></header>
 <section><h2>1. Identificación del incidente</h2><table class="kv"><tr><th>Nombre de la infraestructura</th><td>${val(c.infra)}</td></tr><tr><th>Código único del evento</th><td>${val(c.codigo)}</td></tr><tr><th>Nombre del incidente</th><td>${val(c.nombre)}</td></tr><tr><th>Periodo operacional N.º ${val(c.poNo)}</th><td>${val(SCIMaps.fDT(c.poIni))} a ${val(SCIMaps.fDT(c.poFin))}</td></tr></table></section>
-${secs}${code === '201' && f.croquis?.data ? `<section><h2>15. Mapa situacional o croquis</h2><img src="${f.croquis.data}" alt="Croquis" style="max-width:100%;border:1px solid #9aa"></section>` : ''}${code === '201' || code === '202' ? `<section><h2>${code === '201' ? '16. Organización actual' : '15. Organigrama para el periodo operacional'}</h2><div style="border:1px solid #9aa;padding:6px">${orgSVG(c, true)}</div></section>` : ''}<p style="margin-top:16px;color:#555">Generado con SCI Campo (Indo_Sea) el ${esc(SCIMaps.fDT(nowDT()))}. Para PDF: Archivo › Imprimir › Guardar como PDF.</p></body></html>`;
+${secs}${code === '201' && f.croquis?.data ? `<section><h2>15. Mapa situacional o croquis</h2><img src="${esc(f.croquis.data)}" alt="Croquis" style="max-width:100%;border:1px solid #9aa"></section>` : ''}${code === '201' || code === '202' ? `<section><h2>${code === '201' ? '16. Organización actual' : '15. Organigrama para el periodo operacional'}</h2><div style="border:1px solid #9aa;padding:6px">${orgSVG(c, true)}</div></section>` : ''}<p style="margin-top:16px;color:#555">Generado con SCI Campo (Indo_Sea) el ${esc(SCIMaps.fDT(nowDT()))}. Para PDF: Archivo › Imprimir › Guardar como PDF.</p></body></html>`;
 }
 
 // ------------------------------------------------------------------ respaldo y plantillas
+/* Indo_Sea 1.2.1: todo incidente (guardado o importado) se revisa antes de usarlo. */
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+function sanitizeIncident(I) {
+  if (!isObj(I) || !isObj(I.common)) return null;
+  if (!/^[a-z0-9]{1,20}$/.test(String(I.id || ''))) I.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  if (!PERIODS[I.period]) I.period = 'inicial';
+  if (!isObj(I.forms)) I.forms = {};
+  for (const k of Object.keys(I.forms)) { if (!FORMS[k] || !Array.isArray(I.forms[k])) delete I.forms[k]; else I.forms[k] = I.forms[k].filter(isObj); }
+  if (!isObj(I.status)) I.status = {};
+  if (typeof I.created !== 'string') I.created = new Date().toISOString();
+  if (!isObj(I.common.org)) I.common.org = {};
+  if (!isObj(I.common.sit)) I.common.sit = {};
+  if (I.common.tipo && !TIPOS[I.common.tipo]) I.common.tipo = 'derrame_tierra';
+  if (I.common.producto && !PRODUCTOS[I.common.producto]) I.common.producto = 'otro';
+  eachCroquis(I, (f) => {
+    const c = f.croquis;
+    if (!isObj(c)) { delete f.croquis; return; }
+    if (c.data !== undefined && !DATAURL_RE.test(String(c.data))) delete c.data;
+    if (c.id !== undefined && !/^img-[a-z0-9-]{1,40}$/.test(String(c.id))) delete c.id;
+    if (!c.data && !c.id) delete f.croquis;
+    else { c.ext = c.ext === 'png' ? 'png' : 'jpeg'; c.w = +c.w || undefined; c.h = +c.h || undefined; }
+  });
+  return I;
+}
 function importJSON(file) {
   if (!file) return; const rd = new FileReader();
-  rd.onload = () => { try { const j = JSON.parse(rd.result); const I = j.incident; if (!I?.common) throw new Error('archivo sin incidente'); I.id = I.id && !S.incidents[I.id] ? I.id : Date.now().toString(36); S.incidents[I.id] = I; S.current = I.id; save(); view = { name: 'panel' }; render(); toast('Incidente importado.'); } catch (e) { toast('No se pudo importar: ' + e.message); } };
+  rd.onload = async () => {
+    try {
+      const j = JSON.parse(rd.result);
+      const I = j && j.incident; if (!isObj(I) || !isObj(I.common)) throw new Error('el archivo no es un respaldo de SCI Campo');
+      eachCroquis(I, (f) => { if (isObj(f.croquis)) delete f.croquis.id; });
+      if (!sanitizeIncident(I)) throw new Error('el respaldo está incompleto');
+      if (S.incidents[I.id]) I.id = Date.now().toString(36);
+      const list = []; eachCroquis(I, (f) => list.push(f));
+      for (const f of list) await setCroquis(f, f.croquis);
+      S.incidents[I.id] = I; S.current = I.id; saveNow(); view = { name: 'panel' }; render(); toast('Incidente importado.');
+    } catch (e) { toast('No se pudo importar: ' + e.message, 6000); }
+  };
   rd.readAsText(file);
 }
 function loadTemplate(code, file) {
@@ -2936,9 +3082,10 @@ function loadExample() {
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__bip = e; const tb = $('.topbar .wrap'); if (tb && !$('#btn-install')) { const b = document.createElement('button'); b.id = 'btn-install'; b.className = 'iconbtn'; b.dataset.act = 'install'; b.textContent = 'Instalar'; tb.insertBefore(b, tb.lastElementChild); } });
 if (!IN_CLAUDE && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+for (const [k, I] of Object.entries(S.incidents || {})) { const ok = sanitizeIncident(I); if (!ok) delete S.incidents[k]; else if (ok.id !== k) { delete S.incidents[k]; S.incidents[ok.id] = ok; } }
 if (S.current && !S.incidents[S.current]) S.current = null;
 view = { name: S.current ? 'panel' : 'home' };
-render();
+imgInit().then(migrateCroquis).catch(() => {}).finally(render);
 })();
 </script>
 

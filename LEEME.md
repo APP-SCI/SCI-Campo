@@ -48,9 +48,12 @@ El nivel gratuito de Google tiene límites de uso que pueden cambiar.
 
 ## 4. Actualizar la app
 
-1. Reemplace `index.html` en GitHub (**Add file › Upload files**).
-2. Abra `sw.js` en GitHub, cambie la línea `VERSION` (por ejemplo `v1.0.0` → `v1.0.1`) y guarde.
-Los equipos instalados toman la nueva versión la siguiente vez que abran la app con internet.
+1. Entre a `https://github.com/SU-USUARIO/SU-REPOSITORIO/upload/main` con su sesión iniciada.
+2. Arrastre los archivos de la actualización (normalmente `index.html` y `sw.js`) y haga clic en **Commit changes**.
+3. Espere 1 o 2 minutos, abra la app con internet, ciérrela y vuelva a abrirla.
+4. En **Ajustes**, al final, verifique el número de versión.
+
+El número de versión de `sw.js` lo pone automáticamente el empaquetado (`build.py`); no hay que editarlo a mano.
 
 Si HSES publica una versión nueva de un formato con la misma distribución, cada usuario puede cargarla en **Ajustes › Plantillas oficiales** sin actualizar la app.
 
@@ -66,3 +69,19 @@ Si HSES publica una versión nueva de un formato con la misma distribución, cad
 - **Periodo operacional (5 a 12 h):** SCI 201, 202, 206, 207, 211, 214, 221; complementarios 204 y 205.
 
 El SCI 206 (Plan Médico) se exporta como página imprimible porque aún no hay plantilla HSES. Cuando exista, se conecta al Excel oficial igual que los demás.
+
+## Novedades de la versión 1.2.1 (correcciones)
+
+- **Fuga de gas:** al elegir "Fuga de gas o GLP" el producto pasa a Gas natural y el asistente usa siempre la guía GRE 115 (aislamiento inicial de 100 m), aunque no se cambie el producto.
+- **"Preparado por" del SCI 204 y SCI 221:** la sugerencia en pantalla, el Excel y la versión imprimible usan la misma regla: lo escrito en el formato, si no el Jefe de Operaciones (204) o de Planificación (221) de la organización, y si no quien diligencia el incidente.
+- **Respaldos (.json) revisados:** un archivo dañado o manipulado ya no deja la pantalla en blanco ni puede ejecutar código. Si una pantalla falla, la app muestra un aviso con el botón "Ir al inicio".
+- **Croquis sin límite de espacio:** las fotos y dibujos se guardan aparte del resto de datos, así ya no llenan el almacenamiento. Los croquis anteriores se trasladan solos al abrir la app. El respaldo .json sigue incluyendo la imagen.
+- **Guardado inmediato** al cambiar de app o cerrar, y aviso claro si el dispositivo se queda sin espacio.
+- **Periodo N.º** vuelve a 1 al regresar al periodo inicial.
+- **"Traer objetivos del SCI 201"** no repite objetivos que ya están en el SCI 202.
+- **Clave de Gemini oculta** en Ajustes, con botón "Mostrar".
+
+## Para quien mantenga el código
+
+Carpetas: `src/` (código), `plantillas/` (formatos HSES .xlsx; el nombre debe contener el código, p. ej. `FR-065`), `web/` (sw.js, manifest, íconos y esta guía).
+Ejecute `python3 build.py`: deja la app lista en `dist/web/`. La versión se cambia en una sola línea de `src/app.html` (`BRAND.version`).
